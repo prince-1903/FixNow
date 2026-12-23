@@ -4,7 +4,7 @@
 
 Built by **Team Koder (Kunwarjeet Singh)** for **OpenVerse '26** (Open Innovation Track).
 
-🔗 **Live Working Prototype:** [https://fixnow-koder.app](https://fixnow-koder.netlify.app)  
+🔗 **Live Working Prototype:** [https://fixnow-koder.netlify.app](https://fixnow-koder.netlify.app)  
 🎥 **Demo Video:** *(Coming in Round 3)*
 
 ---
