@@ -1,0 +1,1062 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FixNow — Instant Nearby Home Repairs</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet Maps CSS & JS -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+  <style>
+    .map-container {
+      background-color: #eef2f6;
+      background-image:
+        linear-gradient(to right, rgba(148, 163, 184, 0.24) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(148, 163, 184, 0.24) 1px, transparent 1px),
+        linear-gradient(45deg, transparent 48%, rgba(203, 213, 225, 0.55) 49%, rgba(203, 213, 225, 0.55) 51%, transparent 52%);
+      background-size: 36px 36px, 36px 36px, 140px 140px;
+    }
+
+    @keyframes radarPing {
+      0% { transform: scale(0.4); opacity: 0.9; }
+      100% { transform: scale(2.4); opacity: 0; }
+    }
+    .radar-ring {
+      animation: radarPing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+    }
+    .radar-ring-delay {
+      animation: radarPing 1.8s cubic-bezier(0, 0, 0.2, 1) infinite 0.6s;
+    }
+
+    .custom-pin {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border-radius: 9999px;
+      font-weight: 700;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.28);
+      border: 2.5px solid #ffffff;
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-900 min-h-screen font-sans antialiased">
+
+  <!-- TOP NAVBAR -->
+  <header class="sticky top-0 z-40 bg-slate-900 text-white border-b border-slate-800 shadow-md">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 cursor-pointer" onclick="switchMode('customer'); goToStep(1)">
+        <div class="w-9 h-9 rounded-xl bg-amber-400 text-slate-900 flex items-center justify-center font-black text-lg shadow">⚡</div>
+        <div>
+          <h1 class="font-extrabold text-lg leading-none tracking-tight">FixNow</h1>
+          <p class="text-[11px] text-amber-300 font-medium">₹5 Flat Fee • 0% Worker Commission</p>
+        </div>
+      </div>
+
+      <!-- 1-Click Role Switcher -->
+      <div class="flex items-center bg-slate-800 p-1 rounded-xl border border-slate-700">
+        <button id="btnModeCustomer" onclick="switchMode('customer')"
+          class="px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-amber-400 text-slate-900 transition">
+          Customer View
+        </button>
+        <button id="btnModeWorker" onclick="switchMode('worker')"
+          class="relative px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white transition">
+          Worker View
+          <span id="workerNotifDot" class="hidden absolute -top-1 -right-1 w-3 h-3 bg-emerald-400 rounded-full ring-2 ring-slate-900 animate-pulse"></span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- TOAST NOTIFICATION -->
+  <div id="toastBox" class="fixed bottom-24 right-4 z-50 hidden max-w-sm bg-slate-900 text-white px-4 py-3 rounded-xl shadow-xl border border-slate-700 text-sm font-medium"></div>
+
+  <!-- SOS EMERGENCY MODAL -->
+  <div id="sosModal" class="fixed inset-0 z-50 hidden bg-slate-950/70 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border-2 border-red-500">
+      <div class="flex items-center gap-3 mb-3">
+        <div class="w-10 h-10 rounded-full bg-red-100 text-red-600 flex items-center justify-center text-xl font-bold">🚨</div>
+        <h3 class="text-lg font-extrabold text-red-700">FixNow Safety &amp; SOS Alert</h3>
+      </div>
+      <p class="text-sm text-slate-600 mb-4">
+        Your live GPS location, active technician KYC details, and booking ID have been logged for immediate assistance.
+      </p>
+      <div class="bg-red-50 rounded-xl p-3 text-xs text-red-800 font-semibold space-y-1 mb-5">
+        <p>• National Emergency Helpline: 112</p>
+        <p>• Police Control Room: 100</p>
+        <p>• FixNow 24x7 Safety Desk: Priority Callback Triggered</p>
+      </div>
+      <button onclick="toggleSOS(false)" class="w-full py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800">
+        Close Safety Panel
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== CUSTOMER VIEW ==================== -->
+  <main id="customerView" class="max-w-5xl mx-auto px-4 py-6 pb-28">
+
+    <!-- Step Progress Bar -->
+    <div class="mb-6 flex items-center justify-between text-xs font-bold text-slate-400 bg-white p-3 rounded-2xl border border-slate-200 shadow-sm">
+      <div id="prog1" class="flex items-center gap-1.5 text-amber-600">
+        <span class="w-5 h-5 rounded-full bg-amber-400 text-slate-900 flex items-center justify-center text-[11px]">1</span> Select Issues
+      </div>
+      <span class="text-slate-300">→</span>
+      <div id="prog2" class="flex items-center gap-1.5">
+        <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px]">2</span> Review Cart
+      </div>
+      <span class="text-slate-300">→</span>
+      <div id="prog4" class="flex items-center gap-1.5">
+        <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px]">3</span> Nearby Radar
+      </div>
+      <span class="text-slate-300">→</span>
+      <div id="prog5" class="flex items-center gap-1.5">
+        <span class="w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px]">4</span> Live Track
+      </div>
+    </div>
+
+    <!-- ===== SCREEN 1: SELECT ISSUES ===== -->
+    <section id="step1" class="space-y-6">
+
+      <!-- AI Quick-Diagnose Card -->
+      <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-lg border border-slate-800">
+        <div class="flex items-center justify-between flex-wrap gap-2 mb-2">
+          <span class="text-xs font-bold uppercase tracking-wider text-amber-400">🤖 AI Quick-Diagnose</span>
+          <span class="text-[11px] bg-slate-800 text-emerald-300 px-2.5 py-0.5 rounded-full border border-slate-700">Supports Multiple Issues</span>
+        </div>
+        <p class="text-sm text-slate-300 mb-3">Describe your home repair issues in plain English to auto-select services and fair rates:</p>
+        <div class="flex flex-col sm:flex-row gap-2">
+          <input id="aiInput" type="text"
+            placeholder="e.g., Bedroom fan switch is sparking and bathroom tap is leaking"
+            class="flex-1 px-4 py-2.5 rounded-xl bg-slate-800 border border-slate-700 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-amber-400" />
+          <button onclick="analyzeIssue()"
+            class="px-5 py-2.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm transition shrink-0">
+            Detect &amp; Add
+          </button>
+        </div>
+
+        <!-- Quick Try Chips -->
+        <div class="flex flex-wrap gap-2 mt-3">
+          <button onclick="fillAI('Fan switch is sparking and bathroom tap is leaking')" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-full border border-slate-700 transition">
+            Try: "Switch sparking &amp; tap leaking"
+          </button>
+          <button onclick="fillAI('Main door lock is jammed')" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-full border border-slate-700 transition">
+            Try: "Main door lock jammed"
+          </button>
+          <button onclick="fillAI('Not sure why room power is out')" class="text-[11px] bg-slate-800 hover:bg-slate-700 text-slate-300 px-3 py-1 rounded-full border border-slate-700 transition">
+            Try: "Not sure why power is out"
+          </button>
+        </div>
+
+        <!-- AI Detection Result Box -->
+        <div id="aiResultBox" class="hidden mt-4 p-3.5 rounded-xl bg-emerald-950/70 border border-emerald-500/40 text-xs space-y-1"></div>
+      </div>
+
+      <!-- Service Category Tabs & Problem List -->
+      <div>
+        <div class="flex items-center justify-between mb-3">
+          <h2 class="text-lg font-extrabold text-slate-900">1. Choose Service &amp; Select Problems</h2>
+          <span class="text-xs font-semibold text-emerald-700 bg-emerald-100 px-2.5 py-1 rounded-full">Multi-Service Supported</span>
+        </div>
+
+        <div id="serviceTabs" class="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5"></div>
+        <div id="problemList" class="grid grid-cols-1 md:grid-cols-2 gap-3.5"></div>
+      </div>
+
+      <!-- Sticky Bottom Cart Bar (Always visible on Step 1; shows 0 items when empty) -->
+      <div id="stickyCartBar" class="fixed bottom-0 left-0 right-0 z-30 bg-slate-900 text-white border-t border-slate-800 shadow-2xl">
+        <div class="max-w-5xl mx-auto px-4 py-3.5 flex items-center justify-between gap-4">
+          <div>
+            <p id="stickySubtext" class="text-xs text-slate-400 font-semibold">Items in cart: 0 • Select issues above to continue</p>
+            <p id="stickyPriceText" class="text-lg font-extrabold text-slate-300">Estimated Total: ₹0</p>
+          </div>
+          <button id="stickyCartBtn" onclick="goToStep(2)" disabled
+            class="px-6 py-3 rounded-xl bg-slate-700 text-slate-400 font-extrabold text-sm cursor-not-allowed transition">
+            Go to Cart →
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SCREEN 2: REVIEW CART ===== -->
+    <section id="step2" class="hidden space-y-5">
+      <div class="flex items-center justify-between">
+        <h2 class="text-xl font-extrabold text-slate-900">2. Confirm Your Problems &amp; Address</h2>
+        <button onclick="goToStep(1)" class="text-sm font-bold text-slate-600 hover:text-slate-900">← Add More Issues</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-3 gap-5">
+        <div class="lg:col-span-2 bg-white rounded-2xl p-5 border border-slate-200 shadow-sm space-y-4">
+          <h3 class="font-bold text-slate-800 text-sm uppercase tracking-wide">Selected Repairs</h3>
+          <div id="cartItemsList" class="divide-y divide-slate-100"></div>
+
+          <div class="pt-4 border-t border-slate-100">
+            <label class="block text-xs font-bold uppercase tracking-wide text-slate-500 mb-1.5">Service Address</label>
+            <input id="addressInput" type="text" value="Sector 4, Malviya Nagar, Jaipur"
+              class="w-full px-4 py-2.5 rounded-xl border border-slate-300 text-sm font-medium focus:outline-none focus:border-amber-500" />
+            <p class="text-[11px] text-slate-500 mt-1">Nearby active technicians within 2 km of this location will be matched.</p>
+          </div>
+        </div>
+
+        <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-lg flex flex-col justify-between">
+          <div>
+            <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-400">Zero-Commission Promise</span>
+            <h3 class="text-lg font-extrabold mt-1 mb-4">Transparent Bill</h3>
+
+            <div class="space-y-2.5 text-sm border-b border-slate-700 pb-4">
+              <div class="flex justify-between">
+                <span class="text-slate-300">Worker Service Fee <span class="text-[11px] text-emerald-400">(100% to worker)</span></span>
+                <span class="font-bold">₹<span id="cartWorkerFee">0</span></span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-300">FixNow Platform Fee</span>
+                <span class="font-bold text-amber-400">₹5</span>
+              </div>
+            </div>
+
+            <div class="flex justify-between items-center py-4 text-lg font-extrabold">
+              <span>Total Payable</span>
+              <span class="text-emerald-400">₹<span id="cartTotalFee">5</span></span>
+            </div>
+
+            <p id="notConfirmedCartNote" class="hidden text-xs bg-amber-500/15 text-amber-200 border border-amber-400/30 rounded-xl p-3 mb-4">
+              ℹ️ Includes <strong>Not Confirmed</strong> inspection (₹50 visit). The technician will check on-site and add any repair cost for your approval.
+            </p>
+          </div>
+
+          <button onclick="startRadarSearch()"
+            class="w-full py-3.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-900 font-extrabold text-sm shadow-lg transition">
+            Confirm Problems &amp; Find Technicians →
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===== SCREEN 3: RADAR LOADING ===== -->
+    <section id="step3" class="hidden py-16 flex flex-col items-center justify-center text-center">
+      <div class="relative w-32 h-32 flex items-center justify-center mb-6">
+        <div class="absolute inset-0 rounded-full bg-amber-400/30 radar-ring"></div>
+        <div class="absolute inset-0 rounded-full bg-emerald-400/30 radar-ring-delay"></div>
+        <div class="relative w-20 h-20 rounded-full bg-slate-900 text-amber-400 flex items-center justify-center text-3xl shadow-xl border-4 border-amber-400">
+          ⚡
+        </div>
+      </div>
+      <h2 class="text-2xl font-extrabold text-slate-900">Finding best nearby technicians for you...</h2>
+      <p class="text-sm text-slate-500 mt-2 max-w-md">Scanning KYC-verified active workers roaming within 2 km of your location.</p>
+    </section>
+
+    <!-- ===== SCREEN 4: LIVE MAP + ALL TECHNICIANS TOGETHER ===== -->
+    <section id="step4" class="hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-xl font-extrabold text-slate-900">3. Nearby Verified Technicians</h2>
+          <p id="matchBadgeText" class="text-xs font-semibold text-emerald-700 mt-0.5"></p>
+        </div>
+        <button onclick="goToStep(2)" class="text-sm font-bold text-slate-600 hover:text-slate-900">← Edit Cart</button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <div class="lg:col-span-7 bg-white rounded-2xl p-2.5 border border-slate-200 shadow-sm">
+          <div id="radarMap" class="map-container w-full h-[360px] lg:h-[440px] rounded-xl z-10"></div>
+          <div class="flex items-center justify-between px-2 pt-2 text-[11px] text-slate-500 font-semibold">
+            <span>🔵 Your Home Location</span>
+            <span>⚡ Active Verified Technicians Nearby</span>
+          </div>
+        </div>
+
+        <div id="techListContainer" class="lg:col-span-5 space-y-3 max-h-[470px] overflow-y-auto pr-1"></div>
+      </div>
+    </section>
+
+    <!-- ===== SCREEN 5: LIVE TRACKING & APPROVAL ===== -->
+    <section id="step5" class="hidden space-y-5">
+      <div id="workerSwitchHint" class="bg-amber-50 border border-amber-300 rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <p class="text-xs sm:text-sm font-semibold text-amber-900">
+          💡 <strong>Live Demo Tip:</strong> Click <strong>Worker View</strong> (top right) to accept this booking, verify OTP, or add on-spot inspection charges.
+        </p>
+        <button onclick="switchMode('worker')" class="px-3.5 py-1.5 rounded-lg bg-slate-900 text-amber-400 text-xs font-bold hover:bg-slate-800">
+          Open Worker View →
+        </button>
+      </div>
+
+      <div id="extraApprovalBox" class="hidden bg-blue-50 border-2 border-blue-500 rounded-2xl p-4 shadow-md">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <span class="text-[11px] font-extrabold uppercase tracking-wide text-blue-700">On-Spot Inspection Update</span>
+            <h3 class="font-extrabold text-slate-900 text-base mt-0.5">
+              Worker proposed ₹<span id="extraApprovalAmt">0</span> additional repair charge
+            </h3>
+            <p class="text-xs text-slate-600 mt-0.5">Reason: <strong id="extraApprovalDesc"></strong> (100% goes to worker)</p>
+          </div>
+          <div class="flex gap-2">
+            <button onclick="respondExtraCharge(false)" class="px-4 py-2 rounded-xl bg-white border border-slate-300 text-slate-700 font-bold text-xs hover:bg-slate-100">Decline</button>
+            <button onclick="respondExtraCharge(true)" class="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-700 shadow">Approve Charge</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="customerRatingBox" class="hidden bg-emerald-50 border-2 border-emerald-500 rounded-2xl p-5 text-center space-y-3">
+        <div class="text-3xl">🎉</div>
+        <h3 class="text-xl font-extrabold text-emerald-900">Repair Completed Successfully!</h3>
+        <p class="text-sm text-emerald-800">100% of the service fee went directly to your technician. Thank you for using FixNow!</p>
+        <button onclick="resetApp()" class="px-6 py-2.5 rounded-xl bg-slate-900 text-white font-bold text-sm hover:bg-slate-800">
+          Book Another Repair
+        </button>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 bg-white rounded-2xl p-2.5 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between px-2 pb-2">
+            <span id="trackStatusBadge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">Waiting for Technician</span>
+            <button onclick="toggleSOS(true)" class="px-3 py-1 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-extrabold shadow">
+              🚨 SOS Emergency
+            </button>
+          </div>
+          <div id="trackMap" class="map-container w-full h-[340px] rounded-xl z-10"></div>
+        </div>
+
+        <div class="lg:col-span-5 space-y-4">
+          <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+            <div class="flex items-center justify-between">
+              <div>
+                <span class="text-[11px] font-bold text-emerald-700 bg-emerald-100 px-2 py-0.5 rounded-full">✓ Aadhaar KYC Verified</span>
+                <h3 id="trackTechName" class="text-lg font-extrabold text-slate-900 mt-1">Technician</h3>
+                <p id="trackTechMeta" class="text-xs text-slate-500"></p>
+              </div>
+              <div class="text-right">
+                <p class="text-[10px] font-bold uppercase text-slate-400">Job-Start OTP</p>
+                <p id="trackOtpCode" class="text-2xl font-black tracking-widest text-slate-900 bg-amber-100 px-3 py-1 rounded-xl border border-amber-300">----</p>
+              </div>
+            </div>
+          </div>
+
+          <div class="bg-slate-900 text-white rounded-2xl p-4 shadow-lg space-y-2.5 text-sm">
+            <h4 class="font-bold text-amber-400 text-xs uppercase tracking-wider">Live Transparent Receipt</h4>
+            <div class="flex justify-between">
+              <span class="text-slate-300">Base Worker Fee (100% to worker)</span>
+              <span class="font-bold">₹<span id="trackBillWorker">0</span></span>
+            </div>
+            <div id="trackBillExtraRow" class="hidden flex justify-between text-blue-300">
+              <span>Approved On-Spot Additions</span>
+              <span class="font-bold">₹<span id="trackBillExtra">0</span></span>
+            </div>
+            <div class="flex justify-between">
+              <span class="text-slate-300">FixNow Flat Platform Fee</span>
+              <span class="font-bold text-amber-400">₹5</span>
+            </div>
+            <div class="flex justify-between pt-2.5 border-t border-slate-700 text-base font-extrabold">
+              <span>Final Total</span>
+              <span class="text-emerald-400">₹<span id="trackBillTotal">5</span></span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== WORKER VIEW ==================== -->
+  <main id="workerView" class="hidden max-w-4xl mx-auto px-4 py-6 pb-20 space-y-5">
+    <div class="bg-slate-900 text-white rounded-2xl p-5 shadow-lg flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Online • Active on FixNow Radar</span>
+        </div>
+        <h2 class="text-xl font-extrabold mt-1">FixNow Partner Dashboard</h2>
+        <p class="text-xs text-slate-400">0% Commission — Keep 100% of every service fee you earn</p>
+      </div>
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl px-5 py-3 text-right">
+        <p class="text-[11px] text-slate-400 font-bold uppercase">Zero-Commission Wallet (Today)</p>
+        <p class="text-2xl font-black text-emerald-400">₹<span id="workerWalletAmt">650</span></p>
+        <p class="text-[11px] text-amber-300"><span id="workerJobsCount">4</span> jobs completed • ₹0 deducted</p>
+      </div>
+    </div>
+
+    <div id="workerContentArea"></div>
+  </main>
+
+  <!-- ==================== APPLICATION JAVASCRIPT ==================== -->
+  <script>
+    const SERVICES = {
+      Electrician: {
+        icon: "⚡",
+        label: "Electrician",
+        problems: [
+          { id: "el_switch", name: "Switch / Socket Repair", price: 100, time: "15 mins", desc: "Replace burnt switch, loose socket or regulator" },
+          { id: "el_fan", name: "Ceiling Fan Repair", price: 150, time: "20 mins", desc: "Capacitor change, slow speed or noise fix" },
+          { id: "el_power", name: "No Light / MCB Tripping", price: 150, time: "25 mins", desc: "Fuse, tripped MCB or sudden room power cut" },
+          { id: "el_unknown", name: "Not Confirmed (On-Spot Check)", price: 50, time: "15 mins", desc: "₹50 visit fee — technician inspects & adds exact repair cost", isNotConfirmed: true }
+        ]
+      },
+      Plumber: {
+        icon: "🔧",
+        label: "Plumber",
+        problems: [
+          { id: "pl_tap", name: "Leaking Tap / Mixer Fix", price: 120, time: "15 mins", desc: "Stop dripping bathroom or kitchen taps" },
+          { id: "pl_drain", name: "Blocked Sink / Drain", price: 150, time: "25 mins", desc: "Clear slow or choked washbasin & floor drains" },
+          { id: "pl_flush", name: "Flush Tank / Pipe Leak", price: 180, time: "30 mins", desc: "Fix running flush tank or minor joint leakage" },
+          { id: "pl_unknown", name: "Not Confirmed (On-Spot Check)", price: 50, time: "15 mins", desc: "₹50 visit fee — technician inspects & adds exact repair cost", isNotConfirmed: true }
+        ]
+      },
+      Locksmith: {
+        icon: "🔑",
+        label: "Locksmith",
+        problems: [
+          { id: "lk_jam", name: "Jammed Door Lock Unlock", price: 150, time: "15 mins", desc: "Non-destructive opening for stuck room/main doors" },
+          { id: "lk_replace", name: "New Lock Installation", price: 180, time: "25 mins", desc: "Fit latch, mortise handle or Godrej lock" },
+          { id: "lk_key", name: "Broken Key Extraction", price: 120, time: "15 mins", desc: "Safely pull out snapped key from keyhole" },
+          { id: "lk_unknown", name: "Not Confirmed (On-Spot Check)", price: 50, time: "15 mins", desc: "₹50 visit fee — technician inspects & adds exact repair cost", isNotConfirmed: true }
+        ]
+      }
+    };
+
+    const HOME_COORDS = [26.8549, 75.8243];
+    const TECHNICIANS = [
+      { id: "t1", name: "Ramesh Sharma", skills: ["Electrician"], rating: 4.9, jobs: 312, dist: "0.6 km", eta: 7, coords: [26.8592, 75.8205] },
+      { id: "t2", name: "Vikram Saini", skills: ["Electrician", "Plumber", "Locksmith"], rating: 4.8, jobs: 428, dist: "0.9 km", eta: 10, coords: [26.8511, 75.8308] },
+      { id: "t3", name: "Suresh Verma", skills: ["Plumber"], rating: 4.9, jobs: 265, dist: "0.7 km", eta: 8, coords: [26.8585, 75.8290] },
+      { id: "t4", name: "Imran Khan", skills: ["Locksmith"], rating: 4.7, jobs: 194, dist: "1.1 km", eta: 11, coords: [26.8495, 75.8188] },
+      { id: "t5", name: "Deepak Jangid", skills: ["Electrician", "Plumber", "Locksmith"], rating: 4.9, jobs: 510, dist: "1.3 km", eta: 13, coords: [26.8615, 75.8172] }
+    ];
+
+    const state = {
+      mode: "customer",
+      step: 1,
+      activeCategory: "Electrician",
+      cart: [],
+      booking: null,
+      workerWallet: 650,
+      workerJobsDone: 4,
+      radarMap: null,
+      trackMap: null,
+      trackWorkerMarker: null,
+      trackLine: null,
+      animTimer: null
+    };
+
+    function showToast(msg) {
+      const box = document.getElementById("toastBox");
+      box.textContent = msg;
+      box.classList.remove("hidden");
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => box.classList.add("hidden"), 3200);
+    }
+
+    function toggleSOS(show) {
+      document.getElementById("sosModal").classList.toggle("hidden", !show);
+    }
+
+    function switchMode(mode) {
+      state.mode = mode;
+      const isCust = mode === "customer";
+      document.getElementById("customerView").classList.toggle("hidden", !isCust);
+      document.getElementById("workerView").classList.toggle("hidden", isCust);
+
+      document.getElementById("btnModeCustomer").className = isCust
+        ? "px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-amber-400 text-slate-900 transition"
+        : "px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white transition";
+
+      document.getElementById("btnModeWorker").className = !isCust
+        ? "relative px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold bg-emerald-400 text-slate-900 transition"
+        : "relative px-3.5 py-1.5 rounded-lg text-xs sm:text-sm font-bold text-slate-300 hover:text-white transition";
+
+      if (!isCust) {
+        renderWorkerView();
+      } else if (state.step === 5) {
+        renderStep5();
+      }
+    }
+
+    function goToStep(stepNum) {
+      if (stepNum === 2 && state.cart.length === 0) {
+        return showToast("Please add at least one issue to your cart first.");
+      }
+      state.step = stepNum;
+      [1, 2, 3, 4, 5].forEach(n => {
+        document.getElementById("step" + n).classList.toggle("hidden", n !== stepNum);
+      });
+
+      [1, 2, 4, 5].forEach(n => {
+        const el = document.getElementById("prog" + n);
+        const badge = el.querySelector("span");
+        const active = (n === stepNum) || (stepNum === 3 && n === 4);
+        el.className = active
+          ? "flex items-center gap-1.5 text-amber-600 font-extrabold"
+          : "flex items-center gap-1.5 text-slate-400";
+        if (badge) {
+          badge.className = active
+            ? "w-5 h-5 rounded-full bg-amber-400 text-slate-900 flex items-center justify-center text-[11px] font-extrabold shadow-sm"
+            : "w-5 h-5 rounded-full bg-slate-200 text-slate-600 flex items-center justify-center text-[11px]";
+        }
+      });
+
+      if (stepNum === 1) renderStep1();
+      if (stepNum === 2) renderStep2();
+      if (stepNum === 4) renderStep4();
+      if (stepNum === 5) renderStep5();
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    function fillAI(text) {
+      document.getElementById("aiInput").value = text;
+      analyzeIssue();
+    }
+
+    function analyzeIssue() {
+      const raw = document.getElementById("aiInput").value.trim().toLowerCase();
+      if (!raw) return showToast("Please describe your repair issue first.");
+
+      const detected = [];
+      let safetyTip = "Keep the work area clear for quick inspection.";
+
+      if (raw.includes("switch") || raw.includes("socket") || raw.includes("spark")) {
+        detected.push({ cat: "Electrician", id: "el_switch" });
+        safetyTip = "Safety Tip: Turn off the main room MCB switch until the electrician arrives.";
+      }
+      if (raw.includes("fan") || raw.includes("regulator")) {
+        detected.push({ cat: "Electrician", id: "el_fan" });
+      }
+      if (raw.includes("power") || raw.includes("mcb") || raw.includes("light")) {
+        detected.push({ cat: "Electrician", id: "el_power" });
+      }
+      if (raw.includes("tap") || raw.includes("leak") || raw.includes("water") || raw.includes("pipe")) {
+        detected.push({ cat: "Plumber", id: "pl_tap" });
+      }
+      if (raw.includes("drain") || raw.includes("sink") || raw.includes("block") || raw.includes("chok")) {
+        detected.push({ cat: "Plumber", id: "pl_drain" });
+      }
+      if (raw.includes("lock") || raw.includes("key") || raw.includes("door") || raw.includes("jam")) {
+        detected.push({ cat: "Locksmith", id: "lk_jam" });
+      }
+      if (raw.includes("not sure") || raw.includes("don't know") || raw.includes("check") || detected.length === 0) {
+        if (detected.length === 0) detected.push({ cat: "Electrician", id: "el_unknown" });
+      }
+
+      const names = [];
+      detected.forEach(d => {
+        const prob = SERVICES[d.cat].problems.find(p => p.id === d.id);
+        if (prob) {
+          addToCart(d.cat, prob.id, true);
+          names.push(`${d.cat}: ${prob.name} (₹${prob.price})`);
+        }
+      });
+
+      const resBox = document.getElementById("aiResultBox");
+      resBox.innerHTML = `
+        <p class="font-bold text-emerald-300">✓ AI Auto-Added ${names.length} Issue(s) to Your Cart:</p>
+        <p class="text-white">${names.join("  •  ")}</p>
+        <p class="text-amber-300 pt-1">⚠️ ${safetyTip}</p>
+      `;
+      resBox.classList.remove("hidden");
+      renderStep1();
+    }
+
+    function addToCart(category, problemId, silent) {
+      const existing = state.cart.find(c => c.id === problemId);
+      if (existing) {
+        existing.qty += 1;
+      } else {
+        const prob = SERVICES[category].problems.find(p => p.id === problemId);
+        state.cart.push(Object.assign({}, prob, { category: category, qty: 1 }));
+      }
+      if (!silent) showToast("Added to repair cart");
+      renderStep1();
+    }
+
+    function updateQty(problemId, delta) {
+      const item = state.cart.find(c => c.id === problemId);
+      if (!item) return;
+      item.qty += delta;
+      if (item.qty <= 0) {
+        state.cart = state.cart.filter(c => c.id !== problemId);
+      }
+      if (state.step === 1) renderStep1();
+      if (state.step === 2) {
+        if (state.cart.length === 0) goToStep(1);
+        else renderStep2();
+      }
+    }
+
+    function getCartTotals() {
+      const count = state.cart.reduce((s, i) => s + i.qty, 0);
+      const workerFee = state.cart.reduce((s, i) => s + i.price * i.qty, 0);
+      return { count: count, workerFee: workerFee, total: workerFee + (count > 0 ? 5 : 0) };
+    }
+
+    function selectCategory(cat) {
+      state.activeCategory = cat;
+      renderStep1();
+    }
+
+    function renderStep1() {
+      const tabsEl = document.getElementById("serviceTabs");
+      tabsEl.innerHTML = Object.keys(SERVICES).map(key => {
+        const s = SERVICES[key];
+        const active = state.activeCategory === key;
+        const catCount = state.cart.filter(c => c.category === key).reduce((sum, i) => sum + i.qty, 0);
+        const btnClass = active
+          ? "bg-slate-900 text-white border-amber-400 shadow-md"
+          : "bg-white text-slate-800 border-slate-200 hover:border-slate-300";
+        const badgeHtml = catCount > 0
+          ? `<span class="px-2 py-0.5 rounded-full text-xs font-extrabold bg-emerald-500 text-slate-950">${catCount}</span>`
+          : "";
+        return `
+          <button onclick="selectCategory('${key}')" class="p-3.5 rounded-2xl border-2 text-left transition flex items-center justify-between ${btnClass}">
+            <div class="flex items-center gap-2.5">
+              <span class="text-2xl">${s.icon}</span>
+              <span class="font-extrabold text-sm sm:text-base">${s.label}</span>
+            </div>
+            ${badgeHtml}
+          </button>
+        `;
+      }).join("");
+
+      const listEl = document.getElementById("problemList");
+      const problems = SERVICES[state.activeCategory].problems;
+      listEl.innerHTML = problems.map(p => {
+        const inCart = state.cart.find(c => c.id === p.id);
+        const cardClass = inCart
+          ? "border-emerald-500 shadow-md bg-emerald-50/20"
+          : "border-slate-200 hover:border-slate-300";
+        const priceClass = p.isNotConfirmed ? "bg-blue-100 text-blue-800" : "bg-amber-100 text-amber-900";
+        const actionHtml = inCart
+          ? `
+            <div class="flex items-center gap-3 bg-slate-900 text-white rounded-xl px-3 py-1.5">
+              <button onclick="updateQty('${p.id}', -1)" class="font-black text-amber-400 px-1">−</button>
+              <span class="font-bold text-sm">${inCart.qty}</span>
+              <button onclick="updateQty('${p.id}', 1)" class="font-black text-emerald-400 px-1">+</button>
+            </div>
+          `
+          : `
+            <button onclick="addToCart('${state.activeCategory}', '${p.id}', false)" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs transition">
+              + Add Issue
+            </button>
+          `;
+
+        return `
+          <div class="bg-white rounded-2xl p-4 border-2 transition flex flex-col justify-between gap-3 ${cardClass}">
+            <div>
+              <div class="flex items-start justify-between gap-2">
+                <h3 class="font-extrabold text-slate-900 text-sm sm:text-base">${p.name}</h3>
+                <span class="px-2.5 py-1 rounded-lg text-xs font-extrabold ${priceClass}">₹${p.price}</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-1">${p.desc}</p>
+              <p class="text-[11px] font-semibold text-slate-400 mt-1.5">⏱ Est. ${p.time} • 100% goes to worker</p>
+            </div>
+            <div class="flex justify-end">${actionHtml}</div>
+          </div>
+        `;
+      }).join("");
+
+      const totals = getCartTotals();
+      const subEl = document.getElementById("stickySubtext");
+      const priceEl = document.getElementById("stickyPriceText");
+      const btnEl = document.getElementById("stickyCartBtn");
+
+      if (totals.count === 0) {
+        subEl.textContent = "Items in cart: 0 • Select issues above to continue";
+        priceEl.textContent = "Estimated Total: ₹0";
+        priceEl.className = "text-lg font-extrabold text-slate-300";
+        btnEl.disabled = true;
+        btnEl.className = "px-6 py-3 rounded-xl bg-slate-700 text-slate-400 font-extrabold text-sm cursor-not-allowed transition";
+      } else {
+        subEl.textContent = `Items in cart: ${totals.count} • Flat ₹5 app fee`;
+        priceEl.textContent = `Estimated Total: ₹${totals.total}`;
+        priceEl.className = "text-lg font-extrabold text-amber-400";
+        btnEl.disabled = false;
+        btnEl.className = "px-6 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow-lg transition cursor-pointer";
+      }
+    }
+
+    function renderStep2() {
+      const listEl = document.getElementById("cartItemsList");
+      listEl.innerHTML = state.cart.map(item => `
+        <div class="py-3 flex items-center justify-between gap-3">
+          <div>
+            <span class="text-[10px] font-bold uppercase tracking-wide px-2 py-0.5 rounded bg-slate-100 text-slate-600">${item.category}</span>
+            <p class="font-bold text-sm text-slate-900 mt-0.5">${item.name}</p>
+            <p class="text-xs text-slate-500">₹${item.price} × ${item.qty} = ₹${item.price * item.qty}</p>
+          </div>
+          <div class="flex items-center gap-2.5 bg-slate-100 rounded-xl px-2.5 py-1">
+            <button onclick="updateQty('${item.id}', -1)" class="font-black text-slate-700 px-1">−</button>
+            <span class="font-bold text-sm">${item.qty}</span>
+            <button onclick="updateQty('${item.id}', 1)" class="font-black text-slate-700 px-1">+</button>
+          </div>
+        </div>
+      `).join("");
+
+      const totals = getCartTotals();
+      document.getElementById("cartWorkerFee").textContent = totals.workerFee;
+      document.getElementById("cartTotalFee").textContent = totals.total;
+
+      const hasUnknown = state.cart.some(i => i.isNotConfirmed);
+      document.getElementById("notConfirmedCartNote").classList.toggle("hidden", !hasUnknown);
+    }
+
+    function startRadarSearch() {
+      if (state.cart.length === 0) return showToast("Please select at least one issue.");
+      goToStep(3);
+      setTimeout(() => goToStep(4), 1600);
+    }
+
+    function getMatchingTechnicians() {
+      const neededCats = Array.from(new Set(state.cart.map(c => c.category)));
+      return {
+        neededCats: neededCats,
+        matches: TECHNICIANS.filter(t => neededCats.every(cat => t.skills.includes(cat)))
+      };
+    }
+
+    function createLeafletMap(containerId) {
+      if (typeof L === "undefined") return null;
+      const map = L.map(containerId, { zoomControl: true }).setView(HOME_COORDS, 15);
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png", {
+        maxZoom: 19,
+        attribution: "&copy; OpenStreetMap &copy; CARTO"
+      }).addTo(map);
+      return map;
+    }
+
+    function makePin(emoji, bgColor) {
+      return L.divIcon({
+        className: "",
+        html: `<div class="custom-pin" style="width:36px;height:36px;background:${bgColor};font-size:16px;">${emoji}</div>`,
+        iconSize: [36, 36],
+        iconAnchor: [18, 18]
+      });
+    }
+
+    function renderStep4() {
+      const result = getMatchingTechnicians();
+      const neededCats = result.neededCats;
+      const matches = result.matches;
+      const isMulti = neededCats.length > 1;
+
+      document.getElementById("matchBadgeText").textContent = isMulti
+        ? `Multi-Skill Match: Showing ${matches.length} verified pros certified for ${neededCats.join(" + ")}`
+        : `Showing ${matches.length} active verified ${neededCats[0]}(s) within 2 km`;
+
+      document.getElementById("techListContainer").innerHTML = matches.map(t => `
+        <div class="bg-white rounded-2xl p-4 border-2 border-slate-200 hover:border-amber-400 shadow-sm transition">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <div class="flex items-center gap-1.5">
+                <h3 class="font-extrabold text-slate-900">${t.name}</h3>
+                <span class="text-[10px] font-bold bg-emerald-100 text-emerald-700 px-1.5 py-0.5 rounded">✓ KYC</span>
+              </div>
+              <p class="text-xs text-slate-500 mt-0.5">
+                ${t.skills.length > 1 ? `Multi-Skill Pro (${t.skills.join(", ")})` : t.skills[0]}
+              </p>
+            </div>
+            <div class="text-right">
+              <span class="text-xs font-extrabold text-amber-600">★ ${t.rating}</span>
+              <p class="text-[11px] text-slate-400">${t.jobs} jobs</p>
+            </div>
+          </div>
+          <div class="flex items-center justify-between mt-3 pt-3 border-t border-slate-100">
+            <div class="text-xs font-bold text-slate-700">📍 ${t.dist} away • <span class="text-emerald-700">${t.eta} mins ETA</span></div>
+            <button onclick="bookTechnician('${t.id}')" class="px-4 py-2 rounded-xl bg-slate-900 hover:bg-amber-400 hover:text-slate-900 text-white font-extrabold text-xs transition">Book Technician</button>
+          </div>
+        </div>
+      `).join("");
+
+      if (state.radarMap) state.radarMap.remove();
+      state.radarMap = createLeafletMap("radarMap");
+      if (state.radarMap) {
+        L.marker(HOME_COORDS, { icon: makePin("🏠", "#2563eb") }).addTo(state.radarMap).bindPopup("<strong>Your Home</strong>");
+        matches.forEach(t => {
+          L.marker(t.coords, { icon: makePin("⚡", "#f59e0b") })
+            .addTo(state.radarMap)
+            .bindPopup(`<strong>${t.name}</strong><br/>${t.dist} away • ${t.eta} min ETA`);
+        });
+        setTimeout(() => state.radarMap.invalidateSize(), 180);
+      }
+    }
+
+    function bookTechnician(techId) {
+      const tech = TECHNICIANS.find(t => t.id === techId);
+      const totals = getCartTotals();
+      const otp = String(Math.floor(1000 + Math.random() * 9000));
+      const address = document.getElementById("addressInput").value.trim() || "Sector 4, Malviya Nagar, Jaipur";
+
+      state.booking = {
+        tech: tech,
+        items: JSON.parse(JSON.stringify(state.cart)),
+        address: address,
+        baseWorkerFee: totals.workerFee,
+        extraCharges: [],
+        pendingExtra: null,
+        otp: otp,
+        status: "requested",
+        currentCoords: [tech.coords[0], tech.coords[1]]
+      };
+
+      document.getElementById("workerNotifDot").classList.remove("hidden");
+      showToast(`Request sent to ${tech.name}! Open Worker View to accept.`);
+      goToStep(5);
+    }
+
+    function renderStep5() {
+      const b = state.booking;
+      if (!b) return goToStep(1);
+
+      const statusMap = {
+        requested: ["⏳ Waiting for Technician to Accept", "bg-amber-100 text-amber-800"],
+        en_route: ["🛵 Technician En Route to Your Home", "bg-blue-100 text-blue-800"],
+        arrived: ["📍 Technician Arrived — Share Start OTP", "bg-purple-100 text-purple-800"],
+        in_progress: ["🔧 Repair Work In Progress", "bg-emerald-100 text-emerald-800"],
+        completed: ["✅ Repair Completed", "bg-emerald-600 text-white"]
+      };
+      const badge = document.getElementById("trackStatusBadge");
+      badge.textContent = statusMap[b.status][0];
+      badge.className = "px-3 py-1 rounded-full text-xs font-extrabold " + statusMap[b.status][1];
+
+      document.getElementById("trackTechName").textContent = b.tech.name;
+      document.getElementById("trackTechMeta").textContent = `★ ${b.tech.rating} • ${b.tech.dist} • ${b.address}`;
+      document.getElementById("trackOtpCode").textContent = b.otp;
+
+      const appBox = document.getElementById("extraApprovalBox");
+      if (b.pendingExtra) {
+        document.getElementById("extraApprovalAmt").textContent = b.pendingExtra.amount;
+        document.getElementById("extraApprovalDesc").textContent = b.pendingExtra.desc;
+        appBox.classList.remove("hidden");
+      } else {
+        appBox.classList.add("hidden");
+      }
+
+      document.getElementById("customerRatingBox").classList.toggle("hidden", b.status !== "completed");
+      document.getElementById("workerSwitchHint").classList.toggle("hidden", b.status === "completed");
+
+      const extraSum = b.extraCharges.reduce((s, e) => s + e.amount, 0);
+      document.getElementById("trackBillWorker").textContent = b.baseWorkerFee;
+      document.getElementById("trackBillExtra").textContent = extraSum;
+      document.getElementById("trackBillExtraRow").classList.toggle("hidden", extraSum === 0);
+      document.getElementById("trackBillTotal").textContent = b.baseWorkerFee + extraSum + 5;
+
+      if (!state.trackMap) {
+        state.trackMap = createLeafletMap("trackMap");
+        if (state.trackMap) {
+          L.marker(HOME_COORDS, { icon: makePin("🏠", "#2563eb") }).addTo(state.trackMap);
+          state.trackWorkerMarker = L.marker(b.currentCoords, { icon: makePin("🛵", "#10b981") }).addTo(state.trackMap);
+          state.trackLine = L.polyline([b.currentCoords, HOME_COORDS], { color: "#f59e0b", weight: 4, dashArray: "8 6" }).addTo(state.trackMap);
+        }
+      } else if (state.trackWorkerMarker) {
+        state.trackWorkerMarker.setLatLng(b.currentCoords);
+        state.trackLine.setLatLngs([b.currentCoords, HOME_COORDS]);
+      }
+      if (state.trackMap) setTimeout(() => state.trackMap.invalidateSize(), 180);
+    }
+
+    function respondExtraCharge(approved) {
+      const b = state.booking;
+      if (!b || !b.pendingExtra) return;
+      if (approved) {
+        b.extraCharges.push(b.pendingExtra);
+        showToast(`Approved ₹${b.pendingExtra.amount} on-spot repair charge.`);
+      } else {
+        showToast("Declined additional charge.");
+      }
+      b.pendingExtra = null;
+      renderStep5();
+    }
+
+    function resetApp() {
+      clearInterval(state.animTimer);
+      if (state.trackMap) { state.trackMap.remove(); state.trackMap = null; }
+      state.cart = [];
+      state.booking = null;
+      document.getElementById("aiResultBox").classList.add("hidden");
+      document.getElementById("aiInput").value = "";
+      document.getElementById("workerNotifDot").classList.add("hidden");
+      goToStep(1);
+    }
+
+    function renderWorkerView() {
+      document.getElementById("workerWalletAmt").textContent = state.workerWallet;
+      document.getElementById("workerJobsCount").textContent = state.workerJobsDone;
+
+      const area = document.getElementById("workerContentArea");
+      const b = state.booking;
+
+      if (!b) {
+        area.innerHTML = `
+          <div class="bg-white rounded-2xl p-10 text-center border border-slate-200 shadow-sm">
+            <div class="text-4xl mb-3">📡</div>
+            <h3 class="text-lg font-extrabold text-slate-900">Listening for Nearby Jobs...</h3>
+            <p class="text-sm text-slate-500 mt-1">Switch to <strong>Customer View</strong> and book a technician to receive an instant job ping here.</p>
+          </div>
+        `;
+        return;
+      }
+
+      const itemsSummary = b.items.map(i => `${i.name} (×${i.qty})`).join(", ");
+      const extraSum = b.extraCharges.reduce((s, e) => s + e.amount, 0);
+      const workerPayout = b.baseWorkerFee + extraSum;
+      const hasNotConfirmed = b.items.some(i => i.isNotConfirmed);
+
+      if (b.status === "requested") {
+        area.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 border-2 border-amber-400 shadow-lg space-y-4">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="px-3 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-extrabold animate-pulse">🔔 NEW NEARBY JOB PING</span>
+              <span class="text-lg font-black text-emerald-600">You Earn: ₹${workerPayout} (100%)</span>
+            </div>
+            <div class="space-y-1 text-sm">
+              <p><strong>Issues:</strong> ${itemsSummary}</p>
+              <p><strong>Customer Address:</strong> ${b.address} (${b.tech.dist} away)</p>
+              <p class="text-xs text-emerald-700 font-semibold">✓ Zero Commission — Customer pays ₹5 flat fee separately to FixNow</p>
+            </div>
+            <div class="flex gap-3 pt-2">
+              <button onclick="acceptJob()" class="flex-1 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm shadow">✓ Accept Job Now</button>
+              <button onclick="rejectJob()" class="px-5 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-sm">Decline</button>
+            </div>
+          </div>
+        `;
+      } else if (b.status === "en_route") {
+        area.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 border border-slate-200 shadow-sm space-y-4">
+            <span class="px-3 py-1 rounded-full bg-blue-100 text-blue-800 text-xs font-extrabold">🛵 EN ROUTE TO CUSTOMER</span>
+            <h3 class="text-lg font-extrabold text-slate-900">Navigating to ${b.address}</h3>
+            <p class="text-sm text-slate-600">Issues: ${itemsSummary}</p>
+            <p class="text-xs text-slate-500">Live GPS movement is running on the Customer map automatically.</p>
+            <button onclick="markArrived()" class="w-full py-3 rounded-xl bg-slate-900 text-amber-400 font-extrabold text-sm hover:bg-slate-800">I Have Arrived at Location →</button>
+          </div>
+        `;
+      } else if (b.status === "arrived") {
+        area.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 border-2 border-purple-400 shadow-sm space-y-4">
+            <span class="px-3 py-1 rounded-full bg-purple-100 text-purple-800 text-xs font-extrabold">🔐 VERIFY JOB-START OTP</span>
+            <p class="text-sm text-slate-600">Ask customer for the 4-digit Start OTP (Demo OTP: <strong class="text-slate-900">${b.otp}</strong>):</p>
+            <div class="flex gap-3">
+              <input id="workerOtpInput" type="text" maxlength="4" value="${b.otp}" class="w-36 px-4 py-2.5 rounded-xl border-2 border-slate-300 text-center text-lg font-black tracking-widest" />
+              <button onclick="verifyOtp()" class="flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-extrabold text-sm">Verify OTP &amp; Start Repair</button>
+            </div>
+          </div>
+        `;
+      } else if (b.status === "in_progress") {
+        const extraBoxClass = hasNotConfirmed ? "bg-blue-50 border-2 border-blue-400" : "bg-slate-50 border border-slate-200";
+        const extraTitle = hasNotConfirmed
+          ? "⚡ 'Not Confirmed' Inspection — Add Actual Repair Charge"
+          : "+ Add On-Spot Extra Repair Charge (Optional)";
+        const extraInner = b.pendingExtra
+          ? `<p class="text-xs font-bold text-blue-700">⏳ Waiting for customer to approve ₹${b.pendingExtra.amount} (${b.pendingExtra.desc}). Switch to Customer View to approve!</p>`
+          : `
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <input id="extraDescInput" type="text" placeholder="e.g., Burnt capacitor replaced" class="sm:col-span-2 px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white" />
+              <input id="extraAmtInput" type="number" placeholder="Amount (₹)" class="px-3 py-2 rounded-lg border border-slate-300 text-xs bg-white" />
+            </div>
+            <button onclick="sendExtraCharge()" class="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs">Send to Customer for Approval</button>
+          `;
+        const completeBtnClass = b.pendingExtra
+          ? "bg-slate-200 text-slate-400 cursor-not-allowed"
+          : "bg-slate-900 hover:bg-slate-800 text-emerald-400 shadow-lg";
+
+        area.innerHTML = `
+          <div class="bg-white rounded-2xl p-6 border-2 border-emerald-500 shadow-sm space-y-5">
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <span class="px-3 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-extrabold">🔧 REPAIR IN PROGRESS</span>
+              <span class="font-extrabold text-emerald-700">Current Payout: ₹${workerPayout}</span>
+            </div>
+            <p class="text-sm text-slate-600"><strong>Tasks:</strong> ${itemsSummary}</p>
+            <div class="p-4 rounded-xl space-y-3 ${extraBoxClass}">
+              <h4 class="font-extrabold text-sm text-slate-900">${extraTitle}</h4>
+              ${extraInner}
+            </div>
+            <button onclick="completeJob()" ${b.pendingExtra ? "disabled" : ""} class="w-full py-3.5 rounded-xl font-extrabold text-sm transition ${completeBtnClass}">
+              ✓ Complete Job &amp; Credit ₹${workerPayout} to Wallet
+            </button>
+          </div>
+        `;
+      } else if (b.status === "completed") {
+        area.innerHTML = `
+          <div class="bg-emerald-50 rounded-2xl p-6 border-2 border-emerald-500 text-center space-y-2">
+            <div class="text-3xl">💰</div>
+            <h3 class="text-lg font-extrabold text-emerald-900">₹${workerPayout} Credited (0% Commission Cut!)</h3>
+            <p class="text-sm text-emerald-800">Job completed for ${b.address}. You kept 100% of the service charge.</p>
+          </div>
+        `;
+      }
+    }
+
+    function acceptJob() {
+      const b = state.booking;
+      b.status = "en_route";
+      document.getElementById("workerNotifDot").classList.add("hidden");
+      showToast("Job accepted! Moving technician live on map...");
+
+      let step = 0;
+      const totalSteps = 12;
+      const startLat = b.tech.coords[0];
+      const startLng = b.tech.coords[1];
+      clearInterval(state.animTimer);
+      state.animTimer = setInterval(() => {
+        step++;
+        const ratio = step / totalSteps;
+        b.currentCoords = [
+          startLat + (HOME_COORDS[0] - startLat) * ratio,
+          startLng + (HOME_COORDS[1] - startLng) * ratio
+        ];
+        if (state.trackWorkerMarker) state.trackWorkerMarker.setLatLng(b.currentCoords);
+        if (state.trackLine) state.trackLine.setLatLngs([b.currentCoords, HOME_COORDS]);
+
+        if (step >= totalSteps) {
+          clearInterval(state.animTimer);
+          if (b.status === "en_route") markArrived();
+        }
+      }, 600);
+
+      renderWorkerView();
+    }
+
+    function rejectJob() {
+      state.booking = null;
+      document.getElementById("workerNotifDot").classList.add("hidden");
+      showToast("Job declined.");
+      renderWorkerView();
+    }
+
+    function markArrived() {
+      clearInterval(state.animTimer);
+      if (!state.booking) return;
+      state.booking.currentCoords = [HOME_COORDS[0], HOME_COORDS[1]];
+      state.booking.status = "arrived";
+      showToast("Technician arrived! Enter Start OTP to begin.");
+      if (state.mode === "worker") renderWorkerView();
+      else renderStep5();
+    }
+
+    function verifyOtp() {
+      const entered = document.getElementById("workerOtpInput").value.trim();
+      if (entered !== state.booking.otp) return showToast("Incorrect OTP! Check Customer View.");
+      state.booking.status = "in_progress";
+      showToast("OTP Verified! Repair job started.");
+      renderWorkerView();
+    }
+
+    function sendExtraCharge() {
+      const desc = document.getElementById("extraDescInput").value.trim();
+      const amount = parseInt(document.getElementById("extraAmtInput").value, 10);
+      if (!desc || !amount || amount <= 0) return showToast("Enter valid description and amount.");
+      state.booking.pendingExtra = { desc: desc, amount: amount };
+      showToast("Charge sent! Switch to Customer View to approve.");
+      renderWorkerView();
+    }
+
+    function completeJob() {
+      const b = state.booking;
+      const extraSum = b.extraCharges.reduce((s, e) => s + e.amount, 0);
+      const payout = b.baseWorkerFee + extraSum;
+      b.status = "completed";
+      state.workerWallet += payout;
+      state.workerJobsDone += 1;
+      showToast(`Job Completed! ₹${payout} added to Worker Wallet.`);
+      renderWorkerView();
+    }
+
+    renderStep1();
+  </script>
+</body>
+</html>
